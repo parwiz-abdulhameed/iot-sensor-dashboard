@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>IoT Telemetry & Anomaly Control Center</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    :root {
+      --bg: #0b1020;
+      --panel: #121a2e;
+      --border: #24304d;
+      --text: #e6edf7;
+      --muted: #8ea0c0;
+      --green: #22c55e;
+      --amber: #f59e0b;
+      --red: #ef4444;
+      --blue: #38bdf8;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: Inter, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding: 20px;
+    }
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 20px;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 14px;
+    }
+    h1 { font-size: 20px; font-weight: 600; }
+    .conn-badge {
+      font-size: 12px;
+      padding: 5px 12px;
+      border-radius: 999px;
+      background: rgba(34,197,94,0.15);
+      color: var(--green);
+      border: 1px solid rgba(34,197,94,0.4);
+    }
+    .conn-badge.disconnected {
+      background: rgba(239,68,68,0.15);
+      color: var(--red);
+      border-color: rgba(239,68,68,0.4);
+    }
+    .kpi-row {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 14px;
+      margin-bottom: 20px;
+    }
+    .kpi {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px 16px;
+    }
+    .kpi .label { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+    .kpi .value { font-size: 26px; font-weight: 700; margin-top: 6px; }
+    .grid {
+      display: grid;
+      grid-template-columns: 2fr 1fr;
+      gap: 16px;
+    }
+    @media (max-width: 1000px) { .grid { grid-template-columns: 1fr; } }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 16px;
+    }
+    .card h2 { font-size: 15px; margin-bottom: 12px; color: var(--muted); font-weight: 600; }
+    canvas { max-height: 280px; }
+    .devices-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+    .device-card {
+      background: #0e1528;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px;
+    }
+    .device-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 8px;
+      font-size: 13px;
+      font-weight: 600;
+    }
+    .status-pill {
+      font-size: 11px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      text-transform: uppercase;
+    }
+    .status-online { background: rgba(34,197,94,0.15); color: var(--green); }
+    .status-offline { background: rgba(239,68,68,0.15); color: var(--red); }
+    .metrics {
+      display: flex;
+      justify-content: space-between;
+      font-size: 12px;
+      color: var(--muted);
+      margin-top: 6px;
+    }
+    .metrics strong { color: var(--text); font-size: 13px; }
+    .alert-list {
+      list-style: none;
+      max-height: 420px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .alert-item {
+      border-left: 3px solid var(--blue);
+      background: #0e1528;
+      padding: 8px 10px;
+      border-radius: 4px;
+      font-size: 12px;
+    }
+    .alert-item.critical { border-left-color: var(--red); }
+    .alert-item.warning { border-left-color: var(--amber); }
+    .alert-item.info { border-left-color: var(--blue); }
+    .alert-meta { color: var(--muted); font-size: 11px; margin-top: 3px; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>IoT Telemetry &amp; Anomaly Control Center</h1>
+    <span id="connBadge" class="conn-badge">Connecting...</span>
+  </header>
+
+  <section class="kpi-row">
+    <div class="kpi"><div class="label">Devices</div><div class="value" id="kpiDevices">0</div></div>
+    <div class="kpi"><div class="label">Online</div><div class="value" id="kpiOnline" style="color:var(--green)">0</div></div>
+    <div class="kpi"><div class="label">Offline</div><div class="value" id="kpiOffline" style="color:var(--red)">0</div></div>
+    <div class="kpi"><div class="label">Alerts</div><div class="value" id="kpiAlerts" style="color:var(--amber)">0</div></div>
+  </section>
+
+  <section class="devices-grid" id="devicesGrid"></section>
+
+  <section class="grid">
+    <div class="card">
+      <h2>Live Temperature (°C)</h2>
+      <canvas id="tempChart"></canvas>
+    </div>
+    <div class="card">
+      <h2>Recent Alerts</h2>
+      <ul class="alert-list" id="alertList"></ul>
+    </div>
+  </section>
+
+  <script>
+    const deviceData = {};
+    let alerts = [];
+    const colors = ["#22c55e", "#f59e0b", "#38bdf8", "#a78bfa", "#f472b6"];
+
+    const ctx = document.getElementById("tempChart").getContext("2d");
+    const tempChart = new Chart(ctx, {
+      type: "line",
+      data: { labels: [], datasets: [] },
+      options: {
+        responsive: true,
+        animation: false,
+        scales: {
+          x: { ticks: { color: "#8ea0c0", maxTicksLimit: 8 }, grid: { color: "#1c2740" } },
+          y: { ticks: { color: "#8ea0c0" }, grid: { color: "#1c2740" } }
+        },
+        plugins: { legend: { labels: { color: "#e6edf7" } } }
+      }
+    });
+
+    function ensureDataset(deviceId) {
+      let ds = tempChart.data.datasets.find(d => d.deviceId === deviceId);
+      if (!ds) {
+        const idx = tempChart.data.datasets.length;
+        ds = {
+          deviceId,
+          label: deviceId,
+          data: [],
+          borderColor: colors[idx % colors.length],
+          backgroundColor: colors[idx % colors.length],
+          borderWidth: 2,
+          tension: 0.25,
+          pointRadius: 0
+        };
+        tempChart.data.datasets.push(ds);
+      }
+      return ds;
+    }
+
+    function pushReading(reading) {
+      const id = reading.device_id;
+      deviceData[id] = reading;
+
+      const ds = ensureDataset(id);
+      const timeLabel = new Date(reading.timestamp * 1000).toLocaleTimeString();
+      ds.data.push({ x: timeLabel, y: reading.temperature });
+      if (ds.data.length > 60) ds.data.shift();
+
+      const maxLen = Math.max(...tempChart.data.datasets.map(d => d.data.length), 0);
+      tempChart.data.labels = ds.data.slice(-maxLen).map(p => p.x);
+      tempChart.update("none");
+
+      renderDevices();
+      updateKpis();
+    }
+
+    function addAlert(alert) {
+      if (alerts.some(a => a.timestamp === alert.timestamp && a.device_id === alert.device_id && a.alert_type === alert.alert_type)) {
+        return;
+      }
+      alerts.unshift(alert);
+      if (alerts.length > 50) alerts.pop();
+      renderAlerts();
+      updateKpis();
+    }
+
+    function renderDevices() {
+      const grid = document.getElementById("devicesGrid");
+      const ids = Object.keys(deviceData).sort();
+      grid.innerHTML = "";
+      ids.forEach(id => {
+        const r = deviceData[id];
+        const isOffline = r.sensor_status === "offline";
+        grid.innerHTML += `
+          <div class="device-card">
+            <div class="device-header">
+              <span>${id}</span>
+              <span class="status-pill ${isOffline ? 'status-offline' : 'status-online'}">
+                ${isOffline ? 'OFFLINE' : 'ONLINE'}
+              </span>
+            </div>
+            <div class="metrics"><span>Temp</span><strong>${r.temperature} °C</strong></div>
+            <div class="metrics"><span>Humidity</span><strong>${r.humidity} %</strong></div>
+            <div class="metrics"><span>Pressure</span><strong>${r.pressure} hPa</strong></div>
+          </div>
+        `;
+      });
+    }
+
+    function renderAlerts() {
+      const list = document.getElementById("alertList");
+      list.innerHTML = alerts.map(a => `
+        <li class="alert-item ${a.severity || 'info'}">
+          <div><strong>${a.alert_type}</strong> — ${a.device_id}</div>
+          <div>${a.message || ''}</div>
+          <div class="alert-meta">${new Date((a.timestamp || 0) * 1000).toLocaleTimeString()} • ${a.severity || 'info'}</div>
+        </li>
+      `).join("");
+    }
+
+    function updateKpis() {
+      const total = Object.keys(deviceData).length;
+      const offline = alerts.filter(a => a.alert_type === "sensor_offline").length;
+      const recovered = alerts.filter(a => a.alert_type === "sensor_recovered").length;
+      document.getElementById("kpiDevices").textContent = total;
+      document.getElementById("kpiOnline").textContent = Math.max(0, total - Math.min(total, Math.max(0, offline - recovered)));
+      document.getElementById("kpiOffline").textContent = Math.max(0, offline - recovered);
+      document.getElementById("kpiAlerts").textContent = alerts.length;
+    }
+
+    async function loadInitial() {
+      try {
+        const [devRes, alertRes] = await Promise.all([
+          fetch("/api/devices"),
+          fetch("/api/alerts")
+        ]);
+        const devJson = await devRes.json();
+        const alertJson = await alertRes.json();
+        (devJson.devices || []).forEach(d => { if (d.latest) pushReading(d.latest); });
+        (alertJson.alerts || []).slice().reverse().forEach(a => addAlert(a));
+      } catch (e) {
+        console.error("Initial load failed", e);
+      }
+    }
+
+    function connectWs() {
+      const ws = new WebSocket(`ws://${location.host}/ws/live`);
+      const badge = document.getElementById("connBadge");
+
+      ws.onopen = () => {
+        badge.textContent = "LIVE";
+        badge.classList.remove("disconnected");
+      };
+
+      ws.onmessage = (event) => {
+        const msg = JSON.parse(event.data);
+        if (msg.type === "sensor") {
+          pushReading(msg.data);
+        } else if (msg.type === "alert") {
+          addAlert(msg.data);
+        } else if (msg.type === "snapshot") {
+          (msg.devices || []).forEach(d => {
+            if (d.latest) {
+              d.latest.sensor_status = d.status === "offline" ? "offline" : "online";
+              pushReading(d.latest);
+            }
+          });
+          (msg.alerts || []).slice().reverse().forEach(a => addAlert(a));
+        }
+      };
+
+      ws.onclose = () => {
+        badge.textContent = "Reconnecting...";
+        badge.classList.add("disconnected");
+        setTimeout(connectWs, 3000);
+      };
+    }
+
+    loadInitial();
+    connectWs();
+  </script>
+</body>
+</html>

@@ -1,0 +1,11 @@
+.env
+__pycache__/
+*.pyc
+.venv/
+venv/
+simulator/*.exe
+simulator/build/
+simulator/dist/
+*.spec
+.DS_Store
+.pytest_cache/

@@ -1,0 +1,89 @@
+{
+  "uid": "iot-sensor-dashboard",
+  "title": "IoT Sensor Dashboard (Provisioned)",
+  "tags": ["iot", "mqtt", "influxdb", "realtime"],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "2s",
+  "time": { "from": "now-15m", "to": "now" },
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "Temperature (°C) by Device",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 0 },
+      "datasource": { "type": "influxdb", "uid": "influxdb-iot" },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "celsius",
+          "custom": { "lineWidth": 2, "fillOpacity": 10 }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "query": "from(bucket: \"sensor-data\")\n  |> range(start: -15m)\n  |> filter(fn: (r) => r._measurement == \"sensor_raw\" and r._field == \"temperature\")\n  |> aggregateWindow(every: 4s, fn: mean, createEmpty: false)\n  |> yield(name: \"temperature\")"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "Humidity (%) by Device",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 0 },
+      "datasource": { "type": "influxdb", "uid": "influxdb-iot" },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "custom": { "lineWidth": 2, "fillOpacity": 10 }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "query": "from(bucket: \"sensor-data\")\n  |> range(start: -15m)\n  |> filter(fn: (r) => r._measurement == \"sensor_raw\" and r._field == \"humidity\")\n  |> aggregateWindow(every: 4s, fn: mean, createEmpty: false)\n  |> yield(name: \"humidity\")"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "Pressure (hPa) by Device",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 8 },
+      "datasource": { "type": "influxdb", "uid": "influxdb-iot" },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "pressurehpa",
+          "custom": { "lineWidth": 2, "fillOpacity": 10 }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "query": "from(bucket: \"sensor-data\")\n  |> range(start: -15m)\n  |> filter(fn: (r) => r._measurement == \"sensor_raw\" and r._field == \"pressure\")\n  |> aggregateWindow(every: 4s, fn: mean, createEmpty: false)\n  |> yield(name: \"pressure\")"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "table",
+      "title": "Recent Anomaly & Offline Alerts",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 8 },
+      "datasource": { "type": "influxdb", "uid": "influxdb-iot" },
+      "targets": [
+        {
+          "refId": "A",
+          "query": "from(bucket: \"sensor-data\")\n  |> range(start: -1h)\n  |> filter(fn: (r) => r._measurement == \"sensor_alerts\")\n  |> filter(fn: (r) => r._field == \"message\" or r._field == \"z_score\" or r._field == \"temperature\")\n  |> pivot(rowKey: [\"_time\", \"device_id\", \"alert_type\", \"severity\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> sort(columns: [\"_time\"], desc: true)\n  |> limit(n: 25)"
+        }
+      ],
+      "options": {
+        "showHeader": true,
+        "sortBy": [{ "displayName": "_time", "desc": true }]
+      }
+    }
+  ]
+}
