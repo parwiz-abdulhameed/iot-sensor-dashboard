@@ -427,14 +427,10 @@ Some possible directions for extending the project include:
 
 ## License
 
-This project is licensed under the MIT License. See the [LICENSE](LICENSE) file for details.
+This project is licensed under the MIT License.
 
 ---
 
 ## Author
 
 **Parwiz Abdul Hameed**
-
-Computer Engineer
-
-GitHub: [@parwiz-abdulhameed](https://github.com/parwiz-abdulhameed)
