@@ -425,12 +425,6 @@ Some possible directions for extending the project include:
 
 ---
 
-## License
-
-This project is licensed under the MIT License.
-
----
-
 ## Author
 
 **Parwiz Abdul Hameed**
